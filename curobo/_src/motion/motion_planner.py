@@ -1360,6 +1360,7 @@ class MotionPlanner:
         use_trajopt_for_goalset_selection: bool = False,
         use_double_pass_trajopt_for_constrained_phases: bool = False,
         *,
+        enable_graph_attempt: int = 1,
         grasp_path_tolerance: Tuple[float, float] = (0.02, math.radians(10.0)),
         lift_path_tolerance: Tuple[float, float] = (0.02, math.radians(10.0)),
     ) -> GraspPlanResult:
@@ -1392,6 +1393,8 @@ class MotionPlanner:
                 ``current_state``.
             use_double_pass_trajopt_for_constrained_phases: Add one time-optimal
                 TrajOpt refinement pass to insertion and lift.
+            enable_graph_attempt: Attempt at which graph seeding starts for goalset and
+                approach planning. Set to 0 to use graph search from the first attempt.
             grasp_path_tolerance: Insertion reference-tracking tolerance in meters and
                 orientation tolerance in radians. Defaults to 2 cm and 10 degrees.
             lift_path_tolerance: Lift reference-tracking/orientation tolerances, with
@@ -1422,7 +1425,11 @@ class MotionPlanner:
         # Step 1: Select one grasp pose from the goalset.
         self._grasp_phase_planner.activate_collision(disable_collision_links, enable=False)
         if use_trajopt_for_goalset_selection:
-            goalset_result = self.plan_pose(grasp_poses, current_state)
+            goalset_result = self.plan_pose(
+                grasp_poses,
+                current_state,
+                enable_graph_attempt=enable_graph_attempt,
+            )
         else:
             goalset_result = self.ik_solver.solve_goalset(
                 grasp_poses,
@@ -1472,7 +1479,11 @@ class MotionPlanner:
             num_goalset=1,
         )
         result._approach_attempted = True
-        approach_result = self.plan_pose(approach_tool_pose, current_state)
+        approach_result = self.plan_pose(
+            approach_tool_pose,
+            current_state,
+            enable_graph_attempt=enable_graph_attempt,
+        )
         result.approach_result = approach_result
 
         if approach_result is None or not approach_result.success.any():

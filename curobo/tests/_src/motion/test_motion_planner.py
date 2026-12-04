@@ -525,6 +525,51 @@ class TestMotionPlannerWithSceneCollision:
 class TestMotionPlannerPlanGrasp:
     """Test MotionPlanner.plan_grasp method."""
 
+    def test_graph_attempt_is_forwarded_to_goalset_and_approach(self, monkeypatch):
+        """Start graph search at the requested attempt in both plan_pose calls."""
+        monkeypatch.setattr(Pose, "multiply", lambda self, other: self)
+        assert signature(MotionPlanner.plan_grasp).parameters["enable_graph_attempt"].default == 1
+        planner = object.__new__(MotionPlanner)
+        planner.config = SimpleNamespace(enable_trajopt=True)
+        planner.trajopt_solver = SimpleNamespace(
+            kinematics=SimpleNamespace(
+                config=SimpleNamespace(
+                    kinematics_config=SimpleNamespace(grasp_contact_link_names=[])
+                )
+            )
+        )
+        planner._grasp_phase_planner = SimpleNamespace(
+            activate_collision=lambda *args, **kwargs: None
+        )
+        calls = []
+        results = [
+            SimpleNamespace(
+                success=torch.tensor([True]),
+                goalset_index=torch.tensor([0]),
+            ),
+            SimpleNamespace(success=torch.tensor([False])),
+        ]
+
+        def plan_pose(goal, start, **kwargs):
+            calls.append(kwargs)
+            return results.pop(0)
+
+        planner.plan_pose = plan_pose
+        cpu = DeviceCfg(device=torch.device("cpu"), dtype=torch.float32)
+        grasp_poses = GoalToolPose.from_poses(
+            {"tool": Pose.from_list([0.4, 0.0, 0.3, 1.0, 0.0, 0.0, 0.0], device_cfg=cpu)}
+        )
+        planner.plan_grasp(
+            grasp_poses,
+            SimpleNamespace(device=torch.device("cpu")),
+            plan_approach_to_grasp=False,
+            plan_grasp_to_lift=False,
+            use_trajopt_for_goalset_selection=True,
+            enable_graph_attempt=0,
+        )
+
+        assert calls == [{"enable_graph_attempt": 0}, {"enable_graph_attempt": 0}]
+
     @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
     def test_plan_grasp_returns_grasp_plan_result(
         self, motion_planner, sample_start_state, cuda_device_cfg
